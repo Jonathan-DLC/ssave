@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getYouTubeAudio, getYouTubeInfo, sanitizeFilename, streamYouTubeVideo } from "@/lib/youtube";
 import { getTwitterVideoUrl } from "@/lib/twitter";
-import { transcodeToMp3Stream } from "@/lib/ffmpeg";
+import { isFfmpegAvailable, transcodeToMp3Stream } from "@/lib/ffmpeg";
 import { contentDisposition, detectPlatform, isFormat, isTwitterVideoUrl } from "@/lib/platform";
+
+// Transcodificar a MP3 puede tardar más que el límite por defecto de Vercel.
+export const maxDuration = 60;
 
 export async function POST(request: NextRequest) {
   try {
@@ -22,6 +25,14 @@ export async function POST(request: NextRequest) {
     const platform = detectPlatform(cleanUrl);
     if (!platform) {
       return NextResponse.json({ error: "URL no soportada." }, { status: 400 });
+    }
+
+    // El MP3 (y el MP4 de YouTube) necesitan ffmpeg: si falta, avisar con un
+    // error claro en vez de romper el stream a mitad de respuesta.
+    const needsFfmpeg = format === "mp3" || platform === "youtube";
+    if (needsFfmpeg && !isFfmpegAvailable()) {
+      console.error("ffmpeg no está disponible en este servidor.");
+      return NextResponse.json({ error: "La conversión no está disponible en este servidor." }, { status: 503 });
     }
 
     // YouTube
