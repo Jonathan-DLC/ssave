@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: ssave
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      # Opcionales, por si YouTube bloquea la IP del servidor:
+      # YTDLP_COOKIES = contenido de un cookies.txt; YTDLP_PROXY = URL de proxy.
+      - key: YTDLP_COOKIES
+        sync: false
+      - key: YTDLP_PROXY
+        sync: false

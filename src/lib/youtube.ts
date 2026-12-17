@@ -1,12 +1,36 @@
 import { spawn } from "child_process";
 import path from "path";
 import os from "os";
+import { writeFileSync } from "fs";
 import { ffmpegPath } from "@/lib/ffmpeg";
 
-// Ruta explícita al binario de yt-dlp (lo descarga youtube-dl-exec al instalar)
-// para evitar problemas de __dirname con Next.js.
+// Ruta al binario de yt-dlp: YTDLP_PATH (p. ej. en Docker/Render) o, si no
+// está definida, el que descarga youtube-dl-exec al instalar.
 const binaryName = os.platform() === "win32" ? "yt-dlp.exe" : "yt-dlp";
-const binaryPath = path.join(process.cwd(), "node_modules", "youtube-dl-exec", "bin", binaryName);
+const binaryPath =
+  process.env.YTDLP_PATH || path.join(process.cwd(), "node_modules", "youtube-dl-exec", "bin", binaryName);
+
+/**
+ * Opciones de red opcionales para yt-dlp, por variables de entorno:
+ * - YTDLP_PROXY: proxy para las peticiones a YouTube.
+ * - YTDLP_COOKIES: contenido de un cookies.txt (formato Netscape), útil si
+ *   YouTube pide "confirmar que no eres un bot" desde la IP del servidor.
+ */
+let cookiesFile: string | null | undefined;
+function networkFlags(): string[] {
+  const flags: string[] = [];
+  if (process.env.YTDLP_PROXY) flags.push("--proxy", process.env.YTDLP_PROXY);
+  if (cookiesFile === undefined) {
+    cookiesFile = null;
+    const cookies = process.env.YTDLP_COOKIES;
+    if (cookies && cookies.trim()) {
+      cookiesFile = path.join(os.tmpdir(), "ssave-yt-cookies.txt");
+      writeFileSync(cookiesFile, cookies.replace(/\\n/g, "\n"), { mode: 0o600 });
+    }
+  }
+  if (cookiesFile) flags.push("--cookies", cookiesFile);
+  return flags;
+}
 
 export interface YouTubeFormat {
   format_id: string;
@@ -31,7 +55,7 @@ export interface VideoInfo {
  * para que nunca pueda interpretarse como una opción (p. ej. `--exec`).
  */
 function ytDlpArgs(flags: string[], url: string): string[] {
-  return [...flags, "--no-warnings", "--", url];
+  return [...flags, ...networkFlags(), "--no-warnings", "--", url];
 }
 
 /** Ejecuta yt-dlp sin shell y devuelve stdout; lanza error si termina mal. */

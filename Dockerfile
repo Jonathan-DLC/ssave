@@ -1,0 +1,44 @@
+# Imagen para Render (o cualquier host con Docker): Next.js + ffmpeg + yt-dlp.
+
+# --- Dependencias y build ---------------------------------------------------
+FROM node:20-bookworm-slim AS build
+WORKDIR /app
+
+# youtube-dl-exec no necesita descargar yt-dlp aquí: la imagen final trae el suyo.
+ENV YOUTUBE_DL_SKIP_DOWNLOAD=1 \
+    YOUTUBE_DL_SKIP_PYTHON_CHECK=1 \
+    NEXT_TELEMETRY_DISABLED=1 \
+    NEXT_OUTPUT=standalone
+
+COPY package.json package-lock.json ./
+RUN npm ci
+
+COPY . .
+RUN npm run build
+
+# --- Imagen final -----------------------------------------------------------
+FROM node:20-bookworm-slim AS run
+WORKDIR /app
+
+# ffmpeg del sistema y yt-dlp autónomo (trae su propio Python).
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl \
+ && curl -fsSL -o /usr/local/bin/yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux \
+ && chmod a+rx /usr/local/bin/yt-dlp \
+ && apt-get purge -y curl && apt-get autoremove -y \
+ && rm -rf /var/lib/apt/lists/* \
+ && yt-dlp --version && ffmpeg -version | head -1
+
+ENV NODE_ENV=production \
+    NEXT_TELEMETRY_DISABLED=1 \
+    HOSTNAME=0.0.0.0 \
+    PORT=10000 \
+    FFMPEG_PATH=/usr/bin/ffmpeg \
+    YTDLP_PATH=/usr/local/bin/yt-dlp
+
+COPY --from=build --chown=node:node /app/.next/standalone ./
+COPY --from=build --chown=node:node /app/.next/static ./.next/static
+
+USER node
+EXPOSE 10000
+CMD ["node", "server.js"]
