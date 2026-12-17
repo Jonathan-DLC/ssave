@@ -1,7 +1,8 @@
 # Imagen para Render (o cualquier host con Docker): Next.js + ffmpeg + yt-dlp.
 
 # --- Dependencias y build ---------------------------------------------------
-FROM node:24-bookworm-slim AS build
+# Node 20 para compilar: Next 14 falla al compilar con Node 24 en Linux.
+FROM node:20-bookworm-slim AS build
 WORKDIR /app
 
 # youtube-dl-exec no necesita descargar yt-dlp aquí: la imagen final trae el suyo.
@@ -17,6 +18,7 @@ COPY . .
 RUN npm run build
 
 # --- Imagen final -----------------------------------------------------------
+# Node 24 para ejecutar: yt-dlp no acepta Node 20 como motor de JavaScript.
 FROM node:24-bookworm-slim AS run
 WORKDIR /app
 
