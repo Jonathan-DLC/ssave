@@ -1,70 +1,48 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getYouTubeInfo, getYouTubeDirectUrl, sanitizeFilename, streamYouTubeVideo } from "@/lib/youtube";
+import { getYouTubeAudio, getYouTubeInfo, sanitizeFilename, streamYouTubeVideo } from "@/lib/youtube";
 import { getTwitterVideoUrl } from "@/lib/twitter";
 import { transcodeToMp3Stream } from "@/lib/ffmpeg";
-
-type Platform = "youtube" | "twitter" | null;
-
-function detectPlatform(url: string): Platform {
-  const ytRegex = /^(https?:\/\/)?(www\.)?(youtube\.com|youtu\.be|m\.youtube\.com)\/.+/i;
-  const twRegex = /^(https?:\/\/)?(www\.)?(twitter\.com|x\.com)\/.+\/status\/.+/i;
-  if (ytRegex.test(url)) return "youtube";
-  if (twRegex.test(url)) return "twitter";
-  return null;
-}
+import { contentDisposition, detectPlatform, isFormat, isTwitterVideoUrl } from "@/lib/platform";
 
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const { url, format, qualityId } = body;
+    const body = await request.json().catch(() => null);
+    const url: unknown = body?.url;
+    const format: unknown = body?.format;
+    const qualityId: unknown = body?.qualityId;
 
-    if (!url || !format) {
-      return NextResponse.json({ error: "URL y formato son requeridos." }, { status: 400 });
+    if (typeof url !== "string" || !url.trim() || !isFormat(format)) {
+      return NextResponse.json({ error: "URL y formato (mp4 o mp3) son requeridos." }, { status: 400 });
+    }
+    if (qualityId !== undefined && typeof qualityId !== "string") {
+      return NextResponse.json({ error: "Calidad no válida." }, { status: 400 });
     }
 
-    const platform = detectPlatform(url);
+    const cleanUrl = url.trim();
+    const platform = detectPlatform(cleanUrl);
     if (!platform) {
       return NextResponse.json({ error: "URL no soportada." }, { status: 400 });
     }
 
-    // Handle YouTube
+    // YouTube
     if (platform === "youtube") {
       try {
-        const info = await getYouTubeInfo(url);
-        const filename = sanitizeFilename(info.title);
-        const extension = format;
-        const contentType = format === "mp3" ? "audio/mpeg" : "video/mp4";
-
         if (format === "mp3") {
-          const directUrl = await getYouTubeDirectUrl(url, "mp3");
-          const passThrough = transcodeToMp3Stream(directUrl);
-          // Convert Node stream to Web ReadableStream
-          const readableStream = new ReadableStream({
-            start(controller) {
-              passThrough.on("data", (chunk: Buffer) => controller.enqueue(new Uint8Array(chunk)));
-              passThrough.on("end", () => controller.close());
-              passThrough.on("error", (err: Error) => controller.error(err));
-            },
-            cancel() {
-              passThrough.destroy();
-            },
-          });
-
-          return new NextResponse(readableStream, {
+          const { title, audioUrl } = await getYouTubeAudio(cleanUrl);
+          return new NextResponse(transcodeToMp3Stream(audioUrl), {
             headers: {
               "Content-Type": "audio/mpeg",
-              "Content-Disposition": `attachment; filename="${encodeURIComponent(filename)}.${extension}"`,
+              "Content-Disposition": contentDisposition(sanitizeFilename(title), "mp3"),
             },
           });
         }
 
-        // For MP4, use the streamYouTubeVideo helper which merges video+audio via yt-dlp to stdout
-        const stream = streamYouTubeVideo(url, qualityId);
-
-        return new NextResponse(stream, {
+        // MP4: yt-dlp une video + audio con ffmpeg y lo envía por stdout
+        const info = await getYouTubeInfo(cleanUrl);
+        return new NextResponse(streamYouTubeVideo(cleanUrl, qualityId), {
           headers: {
-            "Content-Type": contentType,
-            "Content-Disposition": `attachment; filename="${encodeURIComponent(filename)}.${extension}"`,
+            "Content-Type": "video/mp4",
+            "Content-Disposition": contentDisposition(sanitizeFilename(info.title), "mp4"),
           },
         });
       } catch (error) {
@@ -73,57 +51,51 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // Handle Twitter/X
-    if (platform === "twitter") {
-      try {
-        const tweetData = await getTwitterVideoUrl(url);
-        if (!tweetData.videoUrl) throw new Error("Sin video en el tweet");
-
-        const filename = sanitizeFilename(tweetData.title || "twitter_video");
-
-        if (format === "mp4") {
-          // If a qualityId was provided, it's the direct URL for that variant
-          const targetUrl = qualityId || tweetData.videoUrl;
-          
-          const response = await fetch(targetUrl);
-          return new NextResponse(response.body, {
-            headers: {
-              "Content-Type": "video/mp4",
-              "Content-Disposition": `attachment; filename="${filename}.mp4"`,
-            },
-          });
-        }
-
-        // Si es MP3, transcodificamos usando ffmpeg
-        if (format === "mp3") {
-          const passThrough = transcodeToMp3Stream(tweetData.videoUrl);
-
-          // Convert Node stream to Web ReadableStream
-          const readableStream = new ReadableStream({
-            start(controller) {
-              passThrough.on("data", (chunk: Buffer) => controller.enqueue(new Uint8Array(chunk)));
-              passThrough.on("end", () => controller.close());
-              passThrough.on("error", (err: Error) => controller.error(err));
-            },
-            cancel() {
-              passThrough.destroy();
-            },
-          });
-
-          return new NextResponse(readableStream, {
-            headers: {
-              "Content-Type": "audio/mpeg",
-              "Content-Disposition": `attachment; filename="${filename}.mp3"`,
-            },
-          });
-        }
-      } catch (error) {
-        console.error("Twitter error:", error);
-        return NextResponse.json({ error: "Error al procesar X (Twitter)." }, { status: 500 });
+    // X / Twitter
+    try {
+      const tweetData = await getTwitterVideoUrl(cleanUrl);
+      if (!tweetData.videoUrl) {
+        return NextResponse.json({ error: "El tweet no tiene video." }, { status: 404 });
       }
-    }
 
-    return NextResponse.json({ error: "Plataforma no manejada." }, { status: 500 });
+      const filename = sanitizeFilename(tweetData.title || "twitter_video");
+
+      if (format === "mp4") {
+        // qualityId es la URL de una variante: solo se acepta si pertenece a
+        // ESTE tweet y al CDN de video de X (evita que el servidor descargue
+        // URLs arbitrarias enviadas por el cliente).
+        let targetUrl = tweetData.videoUrl;
+        if (qualityId) {
+          const variant = tweetData.variants.find((v) => v.url === qualityId);
+          if (!variant || !isTwitterVideoUrl(variant.url)) {
+            return NextResponse.json({ error: "Calidad no válida para este tweet." }, { status: 400 });
+          }
+          targetUrl = variant.url;
+        }
+
+        const response = await fetch(targetUrl);
+        if (!response.ok || !response.body) {
+          throw new Error(`El CDN de X respondió ${response.status}`);
+        }
+        return new NextResponse(response.body, {
+          headers: {
+            "Content-Type": "video/mp4",
+            "Content-Disposition": contentDisposition(filename, "mp4"),
+          },
+        });
+      }
+
+      // MP3: transcodificar con ffmpeg
+      return new NextResponse(transcodeToMp3Stream(tweetData.videoUrl), {
+        headers: {
+          "Content-Type": "audio/mpeg",
+          "Content-Disposition": contentDisposition(filename, "mp3"),
+        },
+      });
+    } catch (error) {
+      console.error("Twitter error:", error);
+      return NextResponse.json({ error: "Error al procesar X (Twitter)." }, { status: 500 });
+    }
   } catch (error) {
     console.error("API error:", error);
     return NextResponse.json({ error: "Error interno del servidor." }, { status: 500 });

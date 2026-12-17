@@ -1,11 +1,12 @@
-import { create } from 'youtube-dl-exec';
-import path from 'path';
-import os from 'os';
+import { spawn } from "child_process";
+import path from "path";
+import os from "os";
+import { ffmpegPath } from "@/lib/ffmpeg";
 
-// Explicitly construct the path to the yt-dlp binary to avoid Next.js __dirname issues
-const binaryName = os.platform() === 'win32' ? 'yt-dlp.exe' : 'yt-dlp';
-const binaryPath = path.join(process.cwd(), 'node_modules', 'youtube-dl-exec', 'bin', binaryName);
-const youtubedl = create(binaryPath);
+// Ruta explícita al binario de yt-dlp (lo descarga youtube-dl-exec al instalar)
+// para evitar problemas de __dirname con Next.js.
+const binaryName = os.platform() === "win32" ? "yt-dlp.exe" : "yt-dlp";
+const binaryPath = path.join(process.cwd(), "node_modules", "youtube-dl-exec", "bin", binaryName);
 
 export interface YouTubeFormat {
   format_id: string;
@@ -15,106 +16,183 @@ export interface YouTubeFormat {
   acodec: string;
   width?: number;
   height?: number;
+  url?: string;
 }
 
 export interface VideoInfo {
   title: string;
   formats: YouTubeFormat[];
+  /** URL directa del formato seleccionado (cuando se pide un solo formato). */
+  url?: string;
 }
 
 /**
- * Get video info from a YouTube URL
+ * Construye los argumentos de yt-dlp. La URL va siempre después de `--`
+ * para que nunca pueda interpretarse como una opción (p. ej. `--exec`).
  */
-export async function getYouTubeInfo(url: string): Promise<VideoInfo> {
-  const output = await youtubedl(url, {
-    dumpJson: true,
-    noWarnings: true,
-    preferFreeFormats: true,
+function ytDlpArgs(flags: string[], url: string): string[] {
+  return [...flags, "--no-warnings", "--", url];
+}
+
+/** Ejecuta yt-dlp sin shell y devuelve stdout; lanza error si termina mal. */
+function runYtDlp(flags: string[], url: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(binaryPath, ytDlpArgs(flags, url), { shell: false });
+    const stdout: Buffer[] = [];
+    const stderr: Buffer[] = [];
+    proc.stdout.on("data", (chunk: Buffer) => stdout.push(chunk));
+    proc.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
+    proc.on("error", reject);
+    proc.on("close", (code) => {
+      if (code === 0) {
+        resolve(Buffer.concat(stdout).toString("utf8"));
+      } else {
+        reject(new Error(`yt-dlp terminó con código ${code}: ${Buffer.concat(stderr).toString("utf8").trim()}`));
+      }
+    });
   });
-  
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const data = output as any;
-  
+}
+
+/**
+ * Obtiene la información de un video. Si se pasa `format`, yt-dlp resuelve
+ * ese formato y la respuesta incluye su URL directa.
+ */
+export async function getYouTubeInfo(url: string, format?: string): Promise<VideoInfo> {
+  const flags = ["--dump-json", "--no-playlist"];
+  if (format) flags.push("-f", format);
+  const data = JSON.parse(await runYtDlp(flags, url));
   return {
     title: data.title || "youtube_video",
     formats: data.formats || [],
+    url: typeof data.url === "string" ? data.url : undefined,
   };
 }
 
 /**
- * Get a direct download URL for a YouTube video
+ * Título + URL directa del mejor audio, en una sola llamada a yt-dlp.
  */
-export async function getYouTubeDirectUrl(url: string, format: "mp4" | "mp3", qualityId?: string): Promise<string> {
-  let formatStr = format === "mp3" ? "bestaudio" : "best";
-  if (qualityId) {
-    formatStr = qualityId;
-  }
-  
-  const output = await youtubedl(url, {
-    getUrl: true,
-    format: formatStr,
-    noWarnings: true,
-  });
-  
-  // youtubedl with --get-url returns the URL as stdout (or sometimes multiple URLs separated by newline if using +)
-  // If it returns two URLs (video and audio), just use the video URL for browser downloads or let yt-dlp merge them
-  // Actually, if we use getUrl with a combined format `137+140`, it returns two URLs.
-  // We'll just return the first one, which is the video.
-  const urls = (typeof output === 'string' ? output : output.toString()).trim().split("\n");
-  return urls[0];
+export async function getYouTubeAudio(url: string): Promise<{ title: string; audioUrl: string }> {
+  const info = await getYouTubeInfo(url, "bestaudio");
+  if (!info.url) throw new Error("yt-dlp no devolvió una URL de audio.");
+  return { title: info.title, audioUrl: info.url };
 }
 
-import { spawn } from 'child_process';
+/** Un format_id de yt-dlp: solo letras, números y guiones. */
+function isValidFormatId(id: string): boolean {
+  return /^[A-Za-z0-9_-]{1,32}$/.test(id);
+}
 
 /**
- * Streams a YouTube video to a Web ReadableStream using yt-dlp + ffmpeg
+ * Transmite un video de YouTube (video + mejor audio) como ReadableStream MP4.
+ *
+ * Al escribir en stdout, yt-dlp une las pistas en MPEG-TS, no en MP4. Por eso
+ * su salida pasa por ffmpeg, que la reempaqueta (sin recodificar) en un MP4
+ * fragmentado, el único MP4 que se puede generar sin un archivo temporal.
+ *
+ * Si yt-dlp o ffmpeg fallan, el stream termina con error en vez de entregar
+ * un archivo vacío o cortado como si fuera válido.
  */
-export function streamYouTubeVideo(url: string, qualityId?: string): ReadableStream {
-  const formatStr = qualityId ? `${qualityId}+bestaudio/best` : "best";
+export function streamYouTubeVideo(url: string, qualityId?: string): ReadableStream<Uint8Array> {
+  const formatStr =
+    // Solo audio m4a (AAC): es el que cabe en MP4 con el ffmpeg incluido.
+    qualityId && isValidFormatId(qualityId) ? `${qualityId}+bestaudio[ext=m4a]/best[ext=mp4]/best` : "best[ext=mp4]/best";
 
-  const platformMap: Record<string, string> = {
-    win32: "win32-x64",
-    darwin: process.arch === "arm64" ? "darwin-arm64" : "darwin-x64",
-    linux: process.arch === "arm64" ? "linux-arm64" : (process.arch === "ia32" ? "linux-ia32" : "linux-x64")
+  const ytDlp = spawn(
+    binaryPath,
+    ytDlpArgs(["--no-playlist", "--ffmpeg-location", ffmpegPath, "-f", formatStr, "-o", "-"], url),
+    { shell: false }
+  );
+  const remux = spawn(
+    ffmpegPath,
+    [
+      "-hide_banner", "-loglevel", "error",
+      "-i", "pipe:0",
+      "-map", "0:v:0?", "-map", "0:a:0?",
+      "-c", "copy",
+      // El AAC dentro de MPEG-TS viene con cabeceras ADTS; MP4 no las admite.
+      "-bsf:a", "aac_adtstoasc",
+      "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+      "-f", "mp4", "pipe:1",
+    ],
+    { shell: false }
+  );
+
+  ytDlp.stdout.pipe(remux.stdin);
+  // Si ffmpeg se cierra antes de tiempo, escribir en su stdin da EPIPE: el
+  // error real lo reporta el "close" de ffmpeg.
+  remux.stdin.on("error", () => {});
+
+  const ytDlpErr: Buffer[] = [];
+  const remuxErr: Buffer[] = [];
+  ytDlp.stderr.on("data", (chunk: Buffer) => ytDlpErr.push(chunk));
+  remux.stderr.on("data", (chunk: Buffer) => remuxErr.push(chunk));
+
+  let ytDlpCode: number | null | undefined;
+  let finished = false;
+
+  const killAll = () => {
+    ytDlp.kill();
+    remux.kill();
   };
-  
-  const platformFolder = platformMap[os.platform()] || "win32-x64";
-  const ffmpegBinary = os.platform() === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
-  const ffmpegPath = path.join(process.cwd(), 'node_modules', '@ffmpeg-installer', platformFolder, ffmpegBinary);
 
-  const ytDlpProcess = spawn(binaryPath, [
-    '--ffmpeg-location', ffmpegPath,
-    '-f', formatStr,
-    '-o', '-',
-    '--no-warnings',
-    url
-  ]);
-
-  return new ReadableStream({
+  return new ReadableStream<Uint8Array>({
     start(controller) {
-      ytDlpProcess.stdout.on('data', (chunk) => {
-        controller.enqueue(new Uint8Array(chunk));
-      });
-      ytDlpProcess.stdout.on('end', () => {
-        controller.close();
-      });
-      ytDlpProcess.on('error', (err) => {
-        console.error("yt-dlp process error", err);
+      const fail = (err: Error) => {
+        if (finished) return;
+        finished = true;
+        console.error(err.message);
+        killAll();
         controller.error(err);
+      };
+
+      remux.stdout.on("data", (chunk: Buffer) => {
+        if (!finished) controller.enqueue(new Uint8Array(chunk));
+      });
+
+      ytDlp.on("error", (err) => fail(new Error(`No se pudo iniciar yt-dlp: ${err.message}`)));
+      remux.on("error", (err) => fail(new Error(`No se pudo iniciar ffmpeg: ${err.message}`)));
+
+      ytDlp.on("close", (code) => {
+        ytDlpCode = code;
+        if (code !== 0) {
+          fail(new Error(`yt-dlp terminó con código ${code}: ${Buffer.concat(ytDlpErr).toString("utf8").trim()}`));
+        }
+      });
+
+      remux.on("close", (code) => {
+        if (code !== 0) {
+          fail(new Error(`ffmpeg terminó con código ${code}: ${Buffer.concat(remuxErr).toString("utf8").trim()}`));
+          return;
+        }
+        // ffmpeg solo termina bien después de que yt-dlp cierre su salida;
+        // aun así, confirmamos que yt-dlp no haya fallado.
+        const finish = () => {
+          if (finished) return;
+          if (ytDlpCode === 0) {
+            finished = true;
+            controller.close();
+          } else {
+            fail(new Error(`yt-dlp terminó con código ${ytDlpCode}`));
+          }
+        };
+        if (ytDlpCode === undefined) ytDlp.once("close", finish);
+        else finish();
       });
     },
     cancel() {
-      ytDlpProcess.kill();
-    }
+      finished = true;
+      killAll();
+    },
   });
 }
 
 /**
- * Sanitize a filename to be safe for downloads
+ * Limpia un nombre de archivo para que sea seguro en descargas.
  */
 export function sanitizeFilename(name: string): string {
-  return name
+  const clean = name
     .replace(/[^\w\s\-_.()áéíóúñü]/gi, "")
     .replace(/\s+/g, "_")
     .substring(0, 100);
+  return clean || "video";
 }

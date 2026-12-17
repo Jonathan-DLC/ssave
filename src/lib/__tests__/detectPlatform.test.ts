@@ -1,19 +1,5 @@
 import { describe, it, expect } from "vitest";
-
-type Platform = "youtube" | "twitter" | null;
-
-// Replicate the detection logic from ConverterCard for testing
-function detectPlatform(url: string): Platform {
-  const trimmed = url.trim();
-  if (!trimmed) return null;
-
-  const ytRegex = /^(https?:\/\/)?(www\.)?(youtube\.com|youtu\.be|m\.youtube\.com)\/.+/i;
-  const twRegex = /^(https?:\/\/)?(www\.)?(twitter\.com|x\.com)\/.+\/status\/.+/i;
-
-  if (ytRegex.test(trimmed)) return "youtube";
-  if (twRegex.test(trimmed)) return "twitter";
-  return null;
-}
+import { detectPlatform } from "@/lib/platform";
 
 describe("detectPlatform", () => {
   it("detects standard YouTube URLs", () => {
@@ -46,6 +32,11 @@ describe("detectPlatform", () => {
     expect(detectPlatform("https://vimeo.com/12345")).toBe(null);
     expect(detectPlatform("https://facebook.com/video/12345")).toBe(null);
     expect(detectPlatform("not a url at all")).toBe(null);
+  });
+
+  it("rejects strings that yt-dlp could read as options", () => {
+    expect(detectPlatform("--exec calc")).toBe(null);
+    expect(detectPlatform("-o /tmp/x https://youtube.com/watch?v=x")).toBe(null);
   });
 
   it("returns null for empty strings", () => {

@@ -9,7 +9,9 @@ import { cn } from "@/lib/utils";
 import { useLanguage } from "@/contexts/LanguageContext";
 import { Button } from "@/components/ui/button";
 
-type Platform = "youtube" | "twitter" | null;
+import { detectPlatform, filenameFromContentDisposition, type Platform as KnownPlatform } from "@/lib/platform";
+
+type Platform = KnownPlatform | null;
 
 interface ResolutionOption {
   id: string;
@@ -32,18 +34,6 @@ function XIcon({ className }: { className?: string }) {
       <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/>
     </svg>
   );
-}
-
-function detectPlatform(url: string): Platform {
-  const trimmed = url.trim();
-  if (!trimmed) return null;
-
-  const ytRegex = /^(https?:\/\/)?(www\.)?(youtube\.com|youtu\.be|m\.youtube\.com)\/.+/i;
-  const twRegex = /^(https?:\/\/)?(www\.)?(twitter\.com|x\.com)\/.+\/status\/.+/i;
-
-  if (ytRegex.test(trimmed)) return "youtube";
-  if (twRegex.test(trimmed)) return "twitter";
-  return null;
 }
 
 const platformConfig = {
@@ -136,12 +126,8 @@ export function ConverterCard() {
       }
 
       // Get the filename from the response headers
-      const contentDisposition = response.headers.get("Content-Disposition");
-      let filename = `download.${format}`;
-      if (contentDisposition) {
-        const match = contentDisposition.match(/filename="?([^";\n]+)"?/);
-        if (match) filename = match[1];
-      }
+      const filename =
+        filenameFromContentDisposition(response.headers.get("Content-Disposition")) ?? `download.${format}`;
 
       // Create a blob from the response and trigger download
       const blob = await response.blob();

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getYouTubeInfo } from "@/lib/youtube";
 import { getTwitterVideoUrl } from "@/lib/twitter";
+import { detectPlatform } from "@/lib/platform";
 
 export interface ResolutionOption {
   id: string; // url for twitter, format_id for youtube
@@ -10,21 +11,33 @@ export interface ResolutionOption {
 
 export async function POST(request: NextRequest) {
   try {
-    const { url, platform } = await request.json();
+    const body = await request.json().catch(() => null);
+    const url: unknown = body?.url;
 
-    if (!url || !platform) {
-      return NextResponse.json({ error: "URL y plataforma son requeridos." }, { status: 400 });
+    if (typeof url !== "string" || !url.trim()) {
+      return NextResponse.json({ error: "La URL es requerida." }, { status: 400 });
+    }
+
+    // La plataforma se detecta en el servidor: nunca se confía en la que
+    // envía el cliente, para que solo lleguen a yt-dlp URLs válidas.
+    const cleanUrl = url.trim();
+    const platform = detectPlatform(cleanUrl);
+    if (!platform) {
+      return NextResponse.json({ error: "URL no soportada." }, { status: 400 });
     }
 
     const resolutions: ResolutionOption[] = [];
 
     if (platform === "youtube") {
-      const info = await getYouTubeInfo(url);
+      const info = await getYouTubeInfo(cleanUrl);
       
       // Filter formats to only include those with video.
       // yt-dlp will handle merging audio automatically when downloading.
       const validFormats = info.formats.filter(
-        (f) => f.ext === "mp4" && f.vcodec !== "none" && f.height
+        // Solo H.264 (avc1): es el códec que cabe en el MP4 que generamos y que
+        // reproduce cualquier dispositivo. Las calidades VP9/AV1 (1440p, 4K)
+        // fallarían al unirse en MPEG-TS.
+        (f) => f.ext === "mp4" && typeof f.vcodec === "string" && f.vcodec.startsWith("avc1") && f.height
       );
       
       // Sort descending by height
@@ -49,7 +62,7 @@ export async function POST(request: NextRequest) {
       });
       
     } else if (platform === "twitter") {
-      const info = await getTwitterVideoUrl(url);
+      const info = await getTwitterVideoUrl(cleanUrl);
       
       // Deduplicate variants by resolution
       const seenResolutions = new Set<string>();
