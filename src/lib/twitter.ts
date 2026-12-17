@@ -3,6 +3,8 @@
  * This is a simplified approach using the syndication API.
  */
 
+import { isTwitterVideoUrl } from "@/lib/platform";
+
 export interface TwitterVideoVariant {
   url: string;
   bitrate: number;
@@ -13,6 +15,14 @@ export interface TwitterVideoInfo {
   title: string;
   videoUrl: string | null;
   variants: TwitterVideoVariant[];
+}
+
+/**
+ * Token que exige la API de syndication: se deriva del ID del tweet.
+ * Con `token=0` la API rechaza muchas peticiones.
+ */
+export function syndicationToken(tweetId: string): string {
+  return ((Number(tweetId) / 1e15) * Math.PI).toString(36).replace(/(0+|\.)/g, "");
 }
 
 /**
@@ -29,7 +39,7 @@ export async function getTwitterVideoUrl(statusUrl: string): Promise<TwitterVide
   const tweetId = match[1];
 
   // Use the syndication API to get tweet data
-  const apiUrl = `https://cdn.syndication.twimg.com/tweet-result?id=${tweetId}&lang=es&token=0`;
+  const apiUrl = `https://cdn.syndication.twimg.com/tweet-result?id=${tweetId}&lang=es&token=${syndicationToken(tweetId)}`;
 
   const response = await fetch(apiUrl, {
     headers: {
@@ -55,7 +65,10 @@ export async function getTwitterVideoUrl(statusUrl: string): Promise<TwitterVide
       if (media.type === "video" && media.video_info?.variants) {
         // Find MP4 variants
         const mp4Variants = media.video_info.variants
-          .filter((v: { content_type: string; bitrate?: number; url: string }) => v.content_type === "video/mp4")
+          .filter(
+            (v: { content_type: string; bitrate?: number; url: string }) =>
+              v.content_type === "video/mp4" && isTwitterVideoUrl(v.url)
+          )
           .sort((a: { bitrate?: number }, b: { bitrate?: number }) => (b.bitrate || 0) - (a.bitrate || 0));
 
         if (mp4Variants.length > 0) {
