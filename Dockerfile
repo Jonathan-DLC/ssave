@@ -34,7 +34,10 @@ ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0 \
     PORT=10000 \
     FFMPEG_PATH=/usr/bin/ffmpeg \
-    YTDLP_PATH=/usr/local/bin/yt-dlp
+    YTDLP_PATH=/usr/local/bin/yt-dlp \
+    YTDLP_EXTRA_ARGS="--js-runtimes node"
+# YTDLP_EXTRA_ARGS: yt-dlp necesita un motor de JavaScript para resolver los
+# desafíos de YouTube; Node ya está en la imagen.
 
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static

@@ -55,7 +55,17 @@ export interface VideoInfo {
  * para que nunca pueda interpretarse como una opción (p. ej. `--exec`).
  */
 function ytDlpArgs(flags: string[], url: string): string[] {
-  return [...flags, ...networkFlags(), "--no-warnings", "--", url];
+  // Sin --no-warnings: las advertencias van a stderr y solo se registran si
+  // yt-dlp falla, que es justo cuando hacen falta para diagnosticar.
+  return [...flags, ...networkFlags(), ...extraArgs(), "--", url];
+}
+
+/**
+ * YTDLP_EXTRA_ARGS: argumentos adicionales para yt-dlp separados por espacios
+ * (p. ej. "--js-runtimes node" en Docker para resolver los desafíos de YouTube).
+ */
+function extraArgs(): string[] {
+  return (process.env.YTDLP_EXTRA_ARGS || "").split(/\s+/).filter(Boolean);
 }
 
 /** Ejecuta yt-dlp sin shell y devuelve stdout; lanza error si termina mal. */
