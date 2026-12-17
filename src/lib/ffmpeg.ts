@@ -1,6 +1,7 @@
 import path from "path";
 import os from "os";
 import { PassThrough } from "stream";
+import { existsSync } from "fs";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const ffmpeg = require("fluent-ffmpeg");
 
@@ -16,6 +17,11 @@ const binaryName = os.platform() === "win32" ? "ffmpeg.exe" : "ffmpeg";
 export const ffmpegPath = path.join(process.cwd(), "node_modules", "@ffmpeg-installer", platformFolder, binaryName);
 
 ffmpeg.setFfmpegPath(ffmpegPath);
+
+/** true si el binario de ffmpeg está disponible en este servidor. */
+export function isFfmpegAvailable(): boolean {
+  return existsSync(ffmpegPath);
+}
 
 /**
  * Transcodifica una URL de audio/video a MP3 y lo entrega como ReadableStream.
