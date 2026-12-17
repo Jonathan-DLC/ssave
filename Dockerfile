@@ -1,7 +1,7 @@
 # Imagen para Render (o cualquier host con Docker): Next.js + ffmpeg + yt-dlp.
 
 # --- Dependencias y build ---------------------------------------------------
-FROM node:20-bookworm-slim AS build
+FROM node:24-bookworm-slim AS build
 WORKDIR /app
 
 # youtube-dl-exec no necesita descargar yt-dlp aquí: la imagen final trae el suyo.
@@ -17,7 +17,7 @@ COPY . .
 RUN npm run build
 
 # --- Imagen final -----------------------------------------------------------
-FROM node:20-bookworm-slim AS run
+FROM node:24-bookworm-slim AS run
 WORKDIR /app
 
 # ffmpeg del sistema y yt-dlp autónomo (trae su propio Python).
