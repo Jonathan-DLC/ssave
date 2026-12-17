@@ -1,7 +1,7 @@
 import { spawn } from "child_process";
 import path from "path";
 import os from "os";
-import { writeFileSync } from "fs";
+import { existsSync, readFileSync, writeFileSync } from "fs";
 import { ffmpegPath } from "@/lib/ffmpeg";
 
 // Ruta al binario de yt-dlp: YTDLP_PATH (p. ej. en Docker/Render) o, si no
@@ -13,20 +13,39 @@ const binaryPath =
 /**
  * Opciones de red opcionales para yt-dlp, por variables de entorno:
  * - YTDLP_PROXY: proxy para las peticiones a YouTube.
- * - YTDLP_COOKIES: contenido de un cookies.txt (formato Netscape), útil si
- *   YouTube pide "confirmar que no eres un bot" desde la IP del servidor.
+ * - YTDLP_COOKIES_FILE: ruta a un cookies.txt (formato Netscape), p. ej. un
+ *   "Secret File" de Render en /etc/secrets/cookies.txt. Útil cuando YouTube
+ *   bloquea la IP del servidor (errores 429/403, "confirm you're not a bot").
+ * - YTDLP_COOKIES: alternativa con el contenido del cookies.txt en la variable.
+ *
+ * Las cookies se copian a un archivo temporal porque yt-dlp las reescribe al
+ * terminar y los Secret Files de Render son de solo lectura.
  */
 let cookiesFile: string | null | undefined;
+function resolveCookiesFile(): string | null {
+  let contents: string | null = null;
+  const sourcePath = process.env.YTDLP_COOKIES_FILE;
+  if (sourcePath && existsSync(sourcePath)) {
+    try {
+      contents = readFileSync(sourcePath, "utf8");
+    } catch (err) {
+      console.error(`yt-dlp: no se pudo leer ${sourcePath}:`, err instanceof Error ? err.message : err);
+    }
+  } else if (process.env.YTDLP_COOKIES?.trim()) {
+    contents = process.env.YTDLP_COOKIES.replace(/\\n/g, "\n");
+  }
+  if (!contents?.trim()) return null;
+  const target = path.join(os.tmpdir(), "ssave-yt-cookies.txt");
+  writeFileSync(target, contents, { mode: 0o600 });
+  return target;
+}
+
 function networkFlags(): string[] {
   const flags: string[] = [];
   if (process.env.YTDLP_PROXY) flags.push("--proxy", process.env.YTDLP_PROXY);
   if (cookiesFile === undefined) {
-    cookiesFile = null;
-    const cookies = process.env.YTDLP_COOKIES;
-    if (cookies && cookies.trim()) {
-      cookiesFile = path.join(os.tmpdir(), "ssave-yt-cookies.txt");
-      writeFileSync(cookiesFile, cookies.replace(/\\n/g, "\n"), { mode: 0o600 });
-    }
+    cookiesFile = resolveCookiesFile();
+    console.log(cookiesFile ? "yt-dlp: usando cookies de YouTube." : "yt-dlp: sin cookies de YouTube.");
   }
   if (cookiesFile) flags.push("--cookies", cookiesFile);
   return flags;

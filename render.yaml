@@ -6,10 +6,10 @@ services:
     dockerfilePath: ./Dockerfile
     healthCheckPath: /
     autoDeploy: true
+    # Si YouTube bloquea la IP del servidor (errores 429/403), sube un
+    # "Secret File" llamado cookies.txt (cookies de YouTube en formato
+    # Netscape, de una cuenta secundaria). Queda en /etc/secrets/cookies.txt.
     envVars:
-      # Opcionales, por si YouTube bloquea la IP del servidor:
-      # YTDLP_COOKIES = contenido de un cookies.txt; YTDLP_PROXY = URL de proxy.
-      - key: YTDLP_COOKIES
-        sync: false
+      # Opcional: URL de un proxy para las peticiones a YouTube.
       - key: YTDLP_PROXY
         sync: false

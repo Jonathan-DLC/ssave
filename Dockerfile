@@ -37,9 +37,12 @@ ENV NODE_ENV=production \
     PORT=10000 \
     FFMPEG_PATH=/usr/bin/ffmpeg \
     YTDLP_PATH=/usr/local/bin/yt-dlp \
-    YTDLP_EXTRA_ARGS="--js-runtimes node"
+    YTDLP_EXTRA_ARGS="--js-runtimes node" \
+    YTDLP_COOKIES_FILE=/etc/secrets/cookies.txt
 # YTDLP_EXTRA_ARGS: yt-dlp necesita un motor de JavaScript para resolver los
 # desafíos de YouTube; Node ya está en la imagen.
+# YTDLP_COOKIES_FILE: en Render, un "Secret File" llamado cookies.txt queda
+# en /etc/secrets/cookies.txt. Si no existe, yt-dlp funciona sin cookies.
 
 COPY --from=build --chown=node:node /app/.next/standalone ./
 COPY --from=build --chown=node:node /app/.next/static ./.next/static
