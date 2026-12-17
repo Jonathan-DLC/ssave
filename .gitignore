@@ -41,3 +41,6 @@ test-*.mjs
 *.png
 .agents/
 
+
+# cookies de YouTube (nunca subirlas al repo)
+cookies*.txt
