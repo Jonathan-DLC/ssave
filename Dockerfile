@@ -23,11 +23,17 @@ FROM node:24-bookworm-slim AS run
 WORKDIR /app
 
 # ffmpeg del sistema y yt-dlp autónomo (trae su propio Python).
+# Se usa la versión "onedir" (yt-dlp_linux.zip): la de un solo archivo se
+# descomprime entera en cada ejecución, lo que en el plan gratuito (0,1 CPU)
+# agrega varios segundos a cada llamada.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl \
- && curl -fsSL -o /usr/local/bin/yt-dlp https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux \
- && chmod a+rx /usr/local/bin/yt-dlp \
- && apt-get purge -y curl && apt-get autoremove -y \
+ && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl unzip \
+ && curl -fsSL -o /tmp/yt-dlp.zip https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_linux.zip \
+ && unzip -q /tmp/yt-dlp.zip -d /opt/yt-dlp \
+ && rm /tmp/yt-dlp.zip \
+ && chmod -R a+rX /opt/yt-dlp && chmod a+x /opt/yt-dlp/yt-dlp_linux \
+ && ln -s /opt/yt-dlp/yt-dlp_linux /usr/local/bin/yt-dlp \
+ && apt-get purge -y curl unzip && apt-get autoremove -y \
  && rm -rf /var/lib/apt/lists/* \
  && yt-dlp --version && ffmpeg -version | head -1
 
@@ -36,7 +42,7 @@ ENV NODE_ENV=production \
     HOSTNAME=0.0.0.0 \
     PORT=10000 \
     FFMPEG_PATH=/usr/bin/ffmpeg \
-    YTDLP_PATH=/usr/local/bin/yt-dlp \
+    YTDLP_PATH=/opt/yt-dlp/yt-dlp_linux \
     YTDLP_EXTRA_ARGS="--js-runtimes node" \
     YTDLP_COOKIES_FILE=/etc/secrets/cookies.txt
 # YTDLP_EXTRA_ARGS: yt-dlp necesita un motor de JavaScript para resolver los
