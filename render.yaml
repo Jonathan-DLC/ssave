@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: ssave
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /
+    autoDeploy: true
+    # Si YouTube bloquea la IP del servidor (errores 429/403), sube un
+    # "Secret File" llamado cookies.txt (cookies de YouTube en formato
+    # Netscape, de una cuenta secundaria). Queda en /etc/secrets/cookies.txt.
+    envVars:
+      # Opcional: URL de un proxy para las peticiones a YouTube.
+      - key: YTDLP_PROXY
+        sync: false

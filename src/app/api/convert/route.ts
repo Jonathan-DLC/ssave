@@ -48,9 +48,11 @@ export async function POST(request: NextRequest) {
           });
         }
 
-        // MP4: yt-dlp une video + audio con ffmpeg y lo envía por stdout
+        // MP4: yt-dlp une video + audio con ffmpeg y lo envía por stdout.
+        // La info suele venir de la cache (se pidió al pegar el enlace) y se
+        // reutiliza para que yt-dlp no vuelva a extraerla.
         const info = await getYouTubeInfo(cleanUrl);
-        return new NextResponse(streamYouTubeVideo(cleanUrl, qualityId), {
+        return new NextResponse(streamYouTubeVideo(cleanUrl, qualityId, info), {
           headers: {
             "Content-Type": "video/mp4",
             "Content-Disposition": contentDisposition(sanitizeFilename(info.title), "mp4"),

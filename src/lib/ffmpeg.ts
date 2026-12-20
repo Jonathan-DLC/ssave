@@ -5,7 +5,8 @@ import { existsSync } from "fs";
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const ffmpeg = require("fluent-ffmpeg");
 
-// Ruta al binario de ffmpeg instalado por @ffmpeg-installer
+// Ruta al binario de ffmpeg: FFMPEG_PATH (p. ej. el ffmpeg del sistema en
+// Docker/Render) o, si no está definida, el instalado por @ffmpeg-installer.
 const platformMap: Record<string, string> = {
   win32: "win32-x64",
   darwin: process.arch === "arm64" ? "darwin-arm64" : "darwin-x64",
@@ -14,7 +15,9 @@ const platformMap: Record<string, string> = {
 
 const platformFolder = platformMap[os.platform()] || "win32-x64";
 const binaryName = os.platform() === "win32" ? "ffmpeg.exe" : "ffmpeg";
-export const ffmpegPath = path.join(process.cwd(), "node_modules", "@ffmpeg-installer", platformFolder, binaryName);
+export const ffmpegPath =
+  process.env.FFMPEG_PATH ||
+  path.join(process.cwd(), "node_modules", "@ffmpeg-installer", platformFolder, binaryName);
 
 ffmpeg.setFfmpegPath(ffmpegPath);
 
