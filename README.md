@@ -2,6 +2,15 @@
 
 **ssave** es una aplicación web moderna, rápida y limpia diseñada para descargar y convertir multimedia de redes sociales (YouTube y X/Twitter) a formatos MP4 y MP3 con selección de múltiples resoluciones.
 
+## 🌍 Demo en línea
+
+| Despliegue | Enlace | Qué funciona |
+|---|---|---|
+| **Render** (Docker) | [ssave-docker.onrender.com](https://ssave-docker.onrender.com/) | X y YouTube, en MP4 y MP3 |
+| **Vercel** | [ssave.vercel.app](https://ssave.vercel.app/) | X en MP4 y MP3 (YouTube bloquea los servidores de Vercel) |
+
+> Render usa el plan gratuito: si nadie lo ha usado en un rato, la primera visita tarda hasta un minuto en despertar el servidor. Desde la IP de Render, YouTube a veces limita las peticiones (error 429), así que algunos videos pueden fallar.
+
 ## 🚀 Características
 
 - 🎥 **Soporte para YouTube y X (Twitter)**: Descarga videos y audios directamente desde enlaces de estas plataformas.
