@@ -44,3 +44,6 @@ test-*.mjs
 
 # cookies de YouTube (nunca subirlas al repo)
 cookies*.txt
+
+# yt-dlp descargado por el build de Vercel
+/bin/
