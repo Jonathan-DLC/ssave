@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
-import { Plus_Jakarta_Sans } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
-const plusJakarta = Plus_Jakarta_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700", "800"],
+// Plus Jakarta Sans (variable, pesos 200–800, licencia OFL en fonts/OFL.txt)
+// incluida en el repo: con next/font/google el build la descarga de Google
+// Fonts, y cuando esa descarga falla el build entero falla.
+const plusJakarta = localFont({
+  src: "./fonts/PlusJakartaSans-latin-variable.woff2",
+  weight: "200 800",
   variable: "--font-plus-jakarta",
   display: "swap",
 });
