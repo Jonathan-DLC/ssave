@@ -4,11 +4,18 @@ import os from "os";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "fs";
 import { ffmpegPath } from "@/lib/ffmpeg";
 
-// Ruta al binario de yt-dlp: YTDLP_PATH (p. ej. en Docker/Render) o, si no
-// está definida, el que descarga youtube-dl-exec al instalar.
+// Ruta al binario de yt-dlp, en este orden:
+// 1. YTDLP_PATH (p. ej. en Docker/Render).
+// 2. bin/yt-dlp: la versión autónoma que descarga el build de Vercel
+//    (scripts/fetch-yt-dlp.mjs), que trae su propio Python.
+// 3. El que descarga youtube-dl-exec al instalar (desarrollo local).
 const binaryName = os.platform() === "win32" ? "yt-dlp.exe" : "yt-dlp";
+const bundledBinary = path.join(process.cwd(), "bin", "yt-dlp");
 const binaryPath =
-  process.env.YTDLP_PATH || path.join(process.cwd(), "node_modules", "youtube-dl-exec", "bin", binaryName);
+  process.env.YTDLP_PATH ||
+  (os.platform() !== "win32" && existsSync(bundledBinary)
+    ? bundledBinary
+    : path.join(process.cwd(), "node_modules", "youtube-dl-exec", "bin", binaryName));
 
 /**
  * Opciones de red opcionales para yt-dlp, por variables de entorno:
@@ -88,7 +95,7 @@ function extraArgs(): string[] {
 }
 
 /** Ejecuta yt-dlp sin shell y devuelve stdout; lanza error si termina mal. */
-function runYtDlp(flags: string[], url: string): Promise<string> {
+export function runYtDlp(flags: string[], url: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const proc = spawn(binaryPath, ytDlpArgs(flags, url), { shell: false });
     const stdout: Buffer[] = [];

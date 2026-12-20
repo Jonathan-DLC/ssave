@@ -5,13 +5,17 @@ const nextConfig = {
   experimental: {
     serverComponentsExternalPackages: ['youtube-dl-exec', 'fluent-ffmpeg', '@ffmpeg-installer/ffmpeg'],
     // En Vercel: los binarios se ejecutan con una ruta armada en tiempo de
-    // ejecución (src/lib/ffmpeg.ts), así que Next no los detecta al empaquetar
-    // la función. Sin esto no existe ffmpeg y el MP3 falla con 500.
-    // En Docker no hace falta: se usa el ffmpeg del sistema (FFMPEG_PATH).
+    // ejecución (src/lib/ffmpeg.ts, src/lib/youtube.ts), así que Next no los
+    // detecta al empaquetar las funciones. Sin esto no existen ffmpeg ni
+    // yt-dlp (bin/yt-dlp, que descarga scripts/fetch-yt-dlp.mjs).
+    // En Docker no hace falta: se usan FFMPEG_PATH y YTDLP_PATH.
     outputFileTracingIncludes:
       process.env.NEXT_OUTPUT === 'standalone'
         ? undefined
-        : { '/api/convert': ['./node_modules/@ffmpeg-installer/*/ffmpeg*'] },
+        : {
+            '/api/convert': ['./node_modules/@ffmpeg-installer/*/ffmpeg*', './bin/yt-dlp'],
+            '/api/info': ['./bin/yt-dlp'],
+          },
   },
 };
 
